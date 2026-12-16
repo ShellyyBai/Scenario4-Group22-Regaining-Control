@@ -2,7 +2,7 @@
 
 const int emgPin = A0;
 
-// Sampling frequency: 2000 Hz
+// Sampling frequency: 2000 Hz (nominal)
 const unsigned long sampleInterval = 500;
 unsigned long nextSample;
 
@@ -16,16 +16,14 @@ float samples[windowSize] = {0};
 float sum = 0;
 int sampleIndex = 0;
 
-// Detection thresholds
-const float thresholdOn = 10.0;
-const float thresholdOff = 9.0;
+// Detection threshold
+const float thresholdOn = 8.0;
 
 // Click cooldown: 2 seconds
 const unsigned long cooldown = 2000;
 unsigned long lastClick = 0;
 
 bool firstClick = true;
-bool readyToClick = false;
 bool mouseEnabled = false;
 
 unsigned long clickCount = 0;
@@ -54,22 +52,24 @@ void setup() {
 
 void loop() {
 
-  // Enable or disable mouse control
+  // Serial commands
   if (Serial.available() > 0) {
 
     char command = Serial.read();
 
+    // Enable mouse control
     if (command == 'e') {
       mouseEnabled = true;
-      readyToClick = false;
     }
 
+    // Disable mouse control
     if (command == 'd') {
       mouseEnabled = false;
-      readyToClick = false;
     }
+
+    // Reset click counter
     if (command == 'r') {
-  clickCount = 0;
+      clickCount = 0;
     }
   }
 
@@ -80,7 +80,7 @@ void loop() {
 
   nextSample += sampleInterval;
 
-  // Read EMG
+  // Read raw EMG
   float rawEMG = analogRead(emgPin);
 
   // Remove dynamic baseline
@@ -102,33 +102,23 @@ void loop() {
 
   float smoothedEMG = sum / windowSize;
 
-  // Check cooldown
+  // Check whether the cooldown has finished
   bool cooldownFinished =
     firstClick || (millis() - lastClick >= cooldown);
 
-  // Rearm only after relaxation
-  if (mouseEnabled && smoothedEMG < thresholdOff) {
-    readyToClick = true;
-  }
-
-  // Detect contraction and generate click
+  // Generate a left click
   if (mouseEnabled &&
-      readyToClick &&
-      smoothedEMG > thresholdOn) {
+      smoothedEMG > thresholdOn &&
+      cooldownFinished) {
 
-    readyToClick = false;
+    Mouse.click(MOUSE_LEFT);
 
-    if (cooldownFinished) {
-
-      Mouse.click(MOUSE_LEFT);
-
-      lastClick = millis();
-      firstClick = false;
-      clickCount++;
-    }
+    lastClick = millis();
+    firstClick = false;
+    clickCount++;
   }
-  
-  // Display results
+
+  // Display results every 20 samples
   counter++;
 
   if (counter >= 20) {
@@ -142,9 +132,6 @@ void loop() {
 
       Serial.print("\tOn:");
       Serial.print(thresholdOn);
-
-      Serial.print("\tOff:");
-      Serial.print(thresholdOff);
 
       Serial.print("\tClicks:");
       Serial.print(clickCount);
