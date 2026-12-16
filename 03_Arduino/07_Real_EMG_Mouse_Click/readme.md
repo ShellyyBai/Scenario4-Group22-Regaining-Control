@@ -6,10 +6,6 @@ Before enabling mouse control, the user should observe the processed EMG signal 
 
 Future improvements could include automatic threshold calibration to eliminate the need for manual code adjustments.
 
-Trial	Normal mouse	EMG mouse
-1	    475 ms	      322 ms
-2	    450 ms	      813 ms
-3	    579 ms	      395 ms
-4	    329 ms        376 ms
-5	    311 ms	      676 ms
-Mean	429 ms	      516 ms
+
+EMG mouse: 322 ms 813 ms 395ms 376ms 676ms--> mean over 5 tials: 516ms
+normal mouse: 475 ms 450 ms 579ms 329ms 311ms--> mean over 5 tials: 429ms
