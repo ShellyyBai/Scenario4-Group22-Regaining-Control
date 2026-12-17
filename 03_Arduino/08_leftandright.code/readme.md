@@ -1,34 +1,31 @@
-# 08 — Up/Down EMG Mouse Control
+Left/Right EMG Mouse Control
 
-## Objective
+Objective
 
-Develop two independent EMG channels to control vertical cursor movement using the biceps brachii and triceps brachii.
+Develop two-channel horizontal cursor control using voluntary muscle contractions and an Arduino Leonardo.
 
-## Development process
+Development
 
-| Version | Main development |
-|---|---|
-| Raw Diagnostic | Measures resting activity and peak-to-peak amplitudes without controlling the mouse. |
-| V2 — Dominance | Introduces baseline removal, rectification, smoothing and comparison between muscle activities. |
-| V3 — Peak-to-Peak | Introduces peak-to-peak detection, resting noise subtraction and consecutive-window confirmation. |
-| V6 — Improved Vertical Control | Introduces asymmetric activation thresholds, improved fault recovery and more responsive cursor movement. |
-| Final Game Version | Adapts the biceps and triceps commands to horizontal movement for game testing, using independent dominance ratios, different movement speeds and a direction lock. |
+Version
 
-## Experimental findings
+Main changes
 
-The biceps and triceps produced different EMG amplitudes, requiring independent activation thresholds. Unwanted commands were observed when both muscles activated simultaneously.
+Initial prototype
 
-The algorithm was refined by adjusting thresholds, comparing channel dominance and requiring consecutive valid windows before moving the cursor.
+Dynamic baseline removal, full-wave rectification, moving-average smoothing and independent thresholds (8 counts for both channels). Cursor movement is generated only when one channel is active.
 
-A direction lock was introduced in the game version to prevent accidental reversals. The cursor moves further per step for biceps commands to compensate for their weaker activation.
+Intermediate
 
-## Limitations
+Peak-to-peak amplitude over 100 samples, resting noise subtraction, asymmetric thresholds (RIGHT 15, LEFT 130 counts) and dominance ratios (1.1 and 2.2). A direction lock and two resting windows reduce accidental reversals; cursor steps are 18 units in either direction.
 
-- Muscle cross-talk and movement artefacts.
-- Variable resting EMG levels.
-- Difficulty detecting some weaker contractions.
-- Possible delays when changing direction.
+Final game-test version
 
-## Status
+Reduced LEFT threshold to 85 counts and dominance ratio to 1.62. Both directions require two consecutive valid windows. RIGHT and LEFT steps are 33 and 22 units respectively.
 
-Vertical movement and its horizontal game adaptation have been tested. Integration with the shoulder channels and click function requires further validation.
+The intermediate and final game-test sketches use the biceps (A2) for RIGHT and triceps (A1) for LEFT. This is a horizontal adaptation of the UP/DOWN muscle pair, not a validated calibration for the anterior and posterior deltoid channels.
+
+Testing and limitations
+
+Cross-talk, variable resting activity and occasional missed or unintended commands affected selectivity. The shoulder LEFT/RIGHT pilot showed overlapping channel activity; separate calibration and integrated five-command validation remain outstanding.
+
+Mouse control starts disabled. Serial commands enable or disable HID output. The sketches include software plausibility checks; these do not establish electrical safety or replace electrical isolation and hardware protection.
