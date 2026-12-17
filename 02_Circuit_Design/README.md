@@ -5,7 +5,6 @@ This folder contains the electronic circuit designs and their development.
 ## Contents
 
 - System block diagrams
-- Component datasheets
 - Circuit diagrams
 - Design calculations
 - Circuit simulations, if applicable
