@@ -1,64 +1,68 @@
 #include <Mouse.h>
 
-// Leonardo: biceps A2 = RIGHT
-// Triceps A1 = LEFT
-
+// Arduino Leonardo inputs
 const int rightPin = A2;
 const int leftPin = A1;
 
-// Sampling
+// Sampling settings
 const unsigned long sampleInterval = 500;
 const int windowSize = 100;
 
-// Resting values
-const int restRight = 60;
-const int restLeft = 35;
+// Resting peak-to-peak values
+const int restRight = 30;
+const int restLeft = 110;
 
-// Independent thresholds
-const int thresholdRight = 15;
-const int thresholdLeft = 85;
+// Activation thresholds
+const int thresholdRight = 30;
+const int thresholdLeft = 15;
 
-// Independent dominance ratios
-const float ratioRight = 1.1;
-const float ratioLeft = 1.62;
+// Dominance ratios
+const float ratioRight = 1.12;
+const float ratioLeft = 0.50;
 
-// Activation confirmation
-const int rightWindows = 2;
-const int leftWindows = 2;
-const int releaseWindows = 2;
+// Confirmation
+const int confirmationWindows = 2;
 
 // Mouse speed
-const int speedRight = 33;
-const int speedLeft = 22;
+const int speedRight = 55;
+const int speedLeft = 70;
+
+// Pause between movements
+const unsigned long moveCooldown = 1000;
+unsigned long lastMove = 0;
 
 // Sampling variables
 unsigned long nextSample;
 
 int count = 0;
 
-int minR = 1023, maxR = 0;
-int minL = 1023, maxL = 0;
+int minR = 1023;
+int maxR = 0;
 
-// Movement variables
+int minL = 1023;
+int maxL = 0;
+
+// Decision variables
 int candidate = 0;
 int confirmed = 0;
 int direction = 0;
 
-int lockedDirection = 0;
+int cmd = 0;
 int restCount = 0;
 
 // Diagnostics
+bool mouseEnabled = false;
+
 bool railFault = false;
 bool timingFault = false;
 bool lastFault = true;
-bool resting = false;
-bool mouseEnabled = false;
 
 void clearDecision() {
 
   candidate = 0;
   confirmed = 0;
   direction = 0;
+  cmd = 0;
 }
 
 void setup() {
@@ -66,12 +70,14 @@ void setup() {
   Serial.begin(115200);
   Mouse.begin();
 
+  lastMove = millis() - moveCooldown;
+
   nextSample = micros() + sampleInterval;
 }
 
 void loop() {
 
-  // Manual mouse control
+  // Enable or disable mouse
   if (Serial.available()) {
 
     char c = Serial.read();
@@ -79,20 +85,16 @@ void loop() {
     if (c == 'd') {
 
       mouseEnabled = false;
-      lockedDirection = 0;
-      restCount = 0;
-
       clearDecision();
     }
 
-    else if (c == 'e' && !mouseEnabled &&
-             resting && !lastFault &&
-             !railFault && !timingFault) {
+    else if (c == 'e' &&
+             restCount >= 2 &&
+             !lastFault &&
+             !railFault &&
+             !timingFault) {
 
       mouseEnabled = true;
-      lockedDirection = 0;
-      restCount = 0;
-
       clearDecision();
     }
   }
@@ -109,22 +111,20 @@ void loop() {
   if ((long)(now - nextSample) >= 0) {
 
     timingFault = true;
-
     nextSample = now + sampleInterval;
   }
 
-  // Read both channels
+  // Read both EMG channels
   int r = analogRead(rightPin);
   int l = analogRead(leftPin);
 
-  // Invalid ADC readings
+  // ADC fault detection
   if (r <= 5 || r >= 1018 ||
       l <= 5 || l >= 1018) {
 
     railFault = true;
   }
 
-  // Minimum and maximum
   minR = min(minR, r);
   maxR = max(maxR, r);
 
@@ -137,78 +137,68 @@ void loop() {
     return;
   }
 
-  // Peak-to-peak amplitudes
+  // Calculate peak-to-peak amplitude
   int ppR = maxR - minR;
   int ppL = maxL - minL;
 
-  // Remove resting noise
+  // Subtract resting activity
   int aR = max(0, ppR - restRight);
   int aL = max(0, ppL - restLeft);
 
   bool fault = railFault || timingFault;
 
-  resting = !fault &&
-            aR <= 12 &&
-            aL <= 35;
+  cmd = 0;
 
-  // Invalid window: temporary stop
   if (fault) {
 
     restCount = 0;
     clearDecision();
   }
 
-  // Release direction lock at rest
-  else if (resting) {
-
-    clearDecision();
-
-    if (restCount < releaseWindows) {
-      restCount++;
-    }
-
-    if (restCount >= releaseWindows) {
-      lockedDirection = 0;
-    }
-  }
-
   else {
 
-    restCount = 0;
+    // Rest detection
+    if (aR <= 20 && aL <= 25) {
+
+      if (restCount < 2) {
+        restCount++;
+      }
+    }
+
+    else {
+      restCount = 0;
+    }
+
+    // Detect RIGHT
+    bool rightActive =
+      aR >= thresholdRight &&
+      aR > ratioRight * aL;
+
+    // Detect LEFT
+    bool leftActive =
+      aL >= thresholdLeft &&
+      aL > ratioLeft * aR;
 
     int requested = 0;
 
-    // RIGHT: easier activation
-    if (aR >= thresholdRight &&
-        aR > ratioRight * aL) {
-
-      requested = -1;
-    }
-
-    // LEFT: more difficult activation
-    else if (aL >= thresholdLeft &&
-             aL > ratioLeft * aR) {
+    if (rightActive && !leftActive) {
 
       requested = 1;
     }
 
-    // Prevent unwanted direction reversal
-    if (lockedDirection != 0 &&
-        requested != lockedDirection) {
+    else if (leftActive && !rightActive) {
 
-      requested = 0;
+      requested = -1;
     }
 
+    // No clear activation
     if (requested == 0) {
 
       clearDecision();
     }
 
+    // Confirm direction
     else {
-
-      int needed = requested == -1
-                   ? rightWindows
-                   : leftWindows;
 
       if (candidate != requested) {
 
@@ -217,34 +207,50 @@ void loop() {
         direction = 0;
       }
 
-      else if (confirmed < needed) {
+      else if (confirmed < confirmationWindows) {
 
         confirmed++;
       }
 
-      if (confirmed >= needed) {
+      if (confirmed >= confirmationWindows) {
 
         direction = requested;
-        lockedDirection = requested;
       }
+    }
+
+    // Mouse movement with 1 second cooldown
+    if (direction != 0 &&
+        millis() - lastMove >= moveCooldown) {
+
+      if (direction == 1) {
+
+        cmd = 100;
+
+        if (mouseEnabled) {
+          Mouse.move(speedRight, 0, 0);
+        }
+      }
+
+      else if (direction == -1) {
+
+        cmd = -100;
+
+        if (mouseEnabled) {
+          Mouse.move(-speedLeft, 0, 0);
+        }
+      }
+
+      lastMove = millis();
+
+      candidate = 0;
+      confirmed = 0;
+      direction = 0;
     }
   }
 
-  // Horizontal mouse movement
-  if (mouseEnabled &&
-      !fault &&
-      direction != 0) {
-
-    if (direction == -1) {
-  Mouse.move(speedRight, 0, 0);
-}
-else if (direction == 1) {
-  Mouse.move(-speedLeft, 0, 0);
-}
-  }
-
-  // Serial Plotter
-  if (Serial && Serial.availableForWrite() >= 60) {
+  // Serial Plotter output
+  if (Serial &&
+      Serial.availableForWrite() >= 60) {
 
     Serial.print("PPRight:");
     Serial.print(ppR);
@@ -253,24 +259,18 @@ else if (direction == 1) {
     Serial.print(ppL);
 
     Serial.print("\tCmd:");
-    Serial.print(direction * 100);
+    Serial.print(cmd);
 
     Serial.print("\tFault:");
     Serial.print(fault ? 100 : 0);
 
     Serial.print("\tEnabled:");
-    Serial.print(mouseEnabled ? 50 : 0);
-
-    Serial.print("\tRail:");
-    Serial.print(railFault ? 150 : 0);
-
-    Serial.print("\tTiming:");
-    Serial.println(timingFault ? 200 : 0);
+    Serial.println(mouseEnabled ? 50 : 0);
   }
 
   lastFault = fault;
 
-  // Reset window
+  // Reset sampling window
   count = 0;
 
   minR = 1023;
