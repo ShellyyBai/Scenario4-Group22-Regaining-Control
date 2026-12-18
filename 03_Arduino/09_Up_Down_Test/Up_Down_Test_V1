@@ -1,1 +1,194 @@
+#include <Mouse.h>
 
+// Arduino Leonardo: biceps A3 (UP), triceps A4 (DOWN).
+const int upPin = A3;
+const int downPin = A4;
+
+const unsigned long sampleInterval = 500;
+const int windowSize = 100;
+
+const int restUp = 60;
+const int restDown = 35;
+
+const int thresholdUp = 20;
+const int thresholdDown = 70;
+
+const float dominanceRatio = 1.5;
+const int requiredWindows = 2;
+const int speed = 12;
+
+unsigned long nextSample;
+
+int sampleCount = 0;
+
+int minUp = 1023, maxUp = 0;
+int minDown = 1023, maxDown = 0;
+
+int candidate = 0;
+int consecutiveWindows = 0;
+int direction = 0;
+
+bool railFault = false;
+bool timingFault = false;
+bool lastWindowFault = true;
+bool resting = false;
+bool mouseEnabled = false;
+
+void resetDetection() {
+  candidate = 0;
+  consecutiveWindows = 0;
+  direction = 0;
+}
+
+void setup() {
+  Serial.begin(115200);
+  Mouse.begin();
+
+  nextSample = micros() + sampleInterval;
+}
+
+void loop() {
+
+  // Enable and disable mouse
+  if (Serial.available() > 0) {
+    char c = Serial.read();
+
+    if (c == 'd') {
+      mouseEnabled = false;
+      resetDetection();
+    }
+
+    else if (c == 'e' && resting && !lastWindowFault &&
+             !railFault && !timingFault) {
+      mouseEnabled = true;
+      resetDetection();
+    }
+  }
+
+  // Sampling
+  unsigned long now = micros();
+
+  if ((long)(now - nextSample) < 0) return;
+
+  nextSample += sampleInterval;
+
+  if ((long)(now - nextSample) >= 0) {
+    timingFault = true;
+    resetDetection();
+    nextSample = now + sampleInterval;
+  }
+
+  int rawUp = analogRead(upPin);
+  int rawDown = analogRead(downPin);
+
+  // Safety check
+  if (rawUp <= 5 || rawUp >= 1018 ||
+      rawDown <= 5 || rawDown >= 1018) {
+
+    railFault = true;
+    resetDetection();
+  }
+
+  // Maximum and minimum of each muscle
+  minUp = min(minUp, rawUp);
+  maxUp = max(maxUp, rawUp);
+
+  minDown = min(minDown, rawDown);
+  maxDown = max(maxDown, rawDown);
+
+  if (++sampleCount < windowSize) return;
+
+  // Peak-to-peak calculation
+  int ppUp = maxUp - minUp;
+  int ppDown = maxDown - minDown;
+
+  // Remove resting activity
+  int activeUp = max(0, ppUp - restUp);
+  int activeDown = max(0, ppDown - restDown);
+
+  bool fault = railFault || timingFault;
+
+  resting = !fault &&
+            activeUp < thresholdUp &&
+            activeDown < thresholdDown;
+
+  // Direction classification
+  int newCandidate = 0;
+
+  if (!fault) {
+
+    if (activeUp >= thresholdUp &&
+        activeUp > dominanceRatio * activeDown) {
+
+      newCandidate = -1;
+    }
+
+    else if (activeDown >= thresholdDown &&
+             activeDown > dominanceRatio * activeUp) {
+
+      newCandidate = 1;
+    }
+  }
+
+  // Confirmation across consecutive windows
+  if (newCandidate == 0) {
+
+    resetDetection();
+
+  } else if (newCandidate != candidate) {
+
+    candidate = newCandidate;
+    consecutiveWindows = 1;
+    direction = 0;
+
+  } else {
+
+    if (consecutiveWindows < requiredWindows)
+      consecutiveWindows++;
+
+    if (consecutiveWindows >= requiredWindows)
+      direction = candidate;
+  }
+
+  // Mouse movement
+  if (mouseEnabled && !fault && direction != 0) {
+    Mouse.move(0, direction * speed, 0);
+  }
+
+  // Serial Plotter
+  if (Serial && Serial.availableForWrite() >= 60) {
+
+    Serial.print("PPUp:");
+    Serial.print(ppUp);
+
+    Serial.print("\tPPDown:");
+    Serial.print(ppDown);
+
+    Serial.print("\tCmd:");
+    Serial.print(direction * 100);
+
+    Serial.print("\tFault:");
+    Serial.print(fault ? 100 : 0);
+
+    Serial.print("\tEnabled:");
+    Serial.print(mouseEnabled ? 50 : 0);
+
+    Serial.print("\tRail:");
+    Serial.print(railFault ? 150 : 0);
+
+    Serial.print("\tTiming:");
+    Serial.println(timingFault ? 200 : 0);
+  }
+
+  // Reset sampling window
+  lastWindowFault = fault;
+
+  sampleCount = 0;
+
+  minUp = minDown = 1023;
+  maxUp = maxDown = 0;
+
+  railFault = timingFault = false;
+
+  nextSample = micros() + sampleInterval;
+}
